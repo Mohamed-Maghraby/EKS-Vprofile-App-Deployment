@@ -1,4 +1,4 @@
-﻿apiVersion: v1
+apiVersion: v1
 kind: Service
 metadata:
   name: vprofile-app
@@ -43,12 +43,68 @@ spec:
       labels:
         app.kubernetes.io/name: vprofile-app
         app.kubernetes.io/part-of: vprofile-platform
+      annotations:
+        # Enable Vault Agent injection for this pod.
+        vault.hashicorp.com/agent-inject: "true"
+
+        # Run Vault Agent only as an init container.
+        # A rollout restart is required after rotating static secrets.
+        vault.hashicorp.com/agent-pre-populate-only: "true"
+        vault.hashicorp.com/agent-init-first: "true"
+
+        # Kubernetes authentication role configured in Vault.
+        vault.hashicorp.com/role: "vprofile-app"
+
+        # Use a dedicated projected token whose audience matches the Vault role.
+        vault.hashicorp.com/agent-service-account-token-volume-name: "vault-auth-token"
+
+        # Vault server and TLS verification configuration.
+        vault.hashicorp.com/service: "https://vault.vault.svc:8200"
+        vault.hashicorp.com/tls-secret: "vault-ca"
+        vault.hashicorp.com/ca-cert: "/vault/tls/ca.crt"
+        vault.hashicorp.com/tls-server-name: "vault.vault.svc"
+
+        # Mount the rendered secret only into the Tomcat container.
+        vault.hashicorp.com/agent-inject-containers: "tomcat"
+
+        # Run Vault Agent using the same non-root UID as Tomcat.
+        vault.hashicorp.com/agent-run-as-same-user: "true"
+
+        # Retrieve the VProfile application secret from Vault KV v2.
+        vault.hashicorp.com/agent-inject-secret-vprofile-env: "secret/data/vprofile/application"
+        vault.hashicorp.com/agent-inject-file-vprofile-env: "vprofile.env"
+        vault.hashicorp.com/agent-inject-perms-vprofile-env: "0400"
+        vault.hashicorp.com/error-on-missing-key-vprofile-env: "true"
+        vault.hashicorp.com/template-config-exit-on-retry-failure: "true"
+
+        # Render shell-safe Base64 values into the shared memory volume.
+        vault.hashicorp.com/agent-inject-template-vprofile-env: |
+          {{- with secret "secret/data/vprofile/application" -}}
+          export DB_NAME_B64="{{ .Data.data.DB_NAME | base64Encode }}"
+          export DB_USER_B64="{{ .Data.data.DB_USER | base64Encode }}"
+          export DB_PASSWORD_B64="{{ .Data.data.DB_PASSWORD | base64Encode }}"
+          export RABBITMQ_USER_B64="{{ .Data.data.RABBITMQ_USER | base64Encode }}"
+          export RABBITMQ_PASSWORD_B64="{{ .Data.data.RABBITMQ_PASSWORD | base64Encode }}"
+          {{- end }}
+
     spec:
+      serviceAccountName: vprofile-vault-auth
+      automountServiceAccountToken: false
       terminationGracePeriodSeconds: 60
 
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+
+      volumes:
+        - name: vault-auth-token
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 600
+                  audience: vault
 
       initContainers:
         - name: wait-for-backends
@@ -82,41 +138,39 @@ spec:
           image: docker.io/maghraby777/vprofile-app:1.0.0
           imagePullPolicy: IfNotPresent
 
+          # Load the Vault-rendered file, decode the values into
+          # environment variables, and start Tomcat.
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              test -r /vault/secrets/vprofile.env
+              . /vault/secrets/vprofile.env
+
+              export DB_NAME="$(printf '%s' "$DB_NAME_B64" | base64 --decode)"
+              export DB_USER="$(printf '%s' "$DB_USER_B64" | base64 --decode)"
+              export DB_PASSWORD="$(printf '%s' "$DB_PASSWORD_B64" | base64 --decode)"
+              export RABBITMQ_USER="$(printf '%s' "$RABBITMQ_USER_B64" | base64 --decode)"
+              export RABBITMQ_PASSWORD="$(printf '%s' "$RABBITMQ_PASSWORD_B64" | base64 --decode)"
+
+              unset DB_NAME_B64
+              unset DB_USER_B64
+              unset DB_PASSWORD_B64
+              unset RABBITMQ_USER_B64
+              unset RABBITMQ_PASSWORD_B64
+
+              exec catalina.sh run
+
           ports:
             - name: http
               containerPort: 8080
               protocol: TCP
 
+          # Non-sensitive hostnames and ports remain in the ConfigMap.
           envFrom:
             - configMapRef:
                 name: vprofile-config
-
-          env:
-            - name: DB_NAME
-              valueFrom:
-                secretKeyRef:
-                  name: vprofile-eks-secrets
-                  key: DB_NAME
-            - name: DB_USER
-              valueFrom:
-                secretKeyRef:
-                  name: vprofile-eks-secrets
-                  key: DB_USER
-            - name: DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: vprofile-eks-secrets
-                  key: DB_PASSWORD
-            - name: RABBITMQ_USER
-              valueFrom:
-                secretKeyRef:
-                  name: vprofile-eks-secrets
-                  key: RABBITMQ_USER
-            - name: RABBITMQ_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: vprofile-eks-secrets
-                  key: RABBITMQ_PASSWORD
 
           securityContext:
             runAsNonRoot: true

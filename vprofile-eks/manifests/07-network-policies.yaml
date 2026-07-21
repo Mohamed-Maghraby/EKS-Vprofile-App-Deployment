@@ -138,3 +138,31 @@ spec:
       ports:
         - protocol: TCP
           port: 11211
+
+---
+# Allow the Vault Agent injected into the VProfile application pod
+# to retrieve application secrets from the Vault server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-app-to-vault
+  namespace: vprofile
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: vprofile-app
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: vault
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: vault
+              app.kubernetes.io/name: vault
+              component: server
+      ports:
+        - protocol: TCP
+          port: 8200

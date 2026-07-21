@@ -3,5 +3,6 @@ kind: Namespace
 metadata:
   name: vprofile
   labels:
+    vault-injection: enabled
     app.kubernetes.io/name: vprofile
     app.kubernetes.io/part-of: vprofile-platform

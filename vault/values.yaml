@@ -1,0 +1,168 @@
+global:
+  enabled: true
+  tlsDisable: false
+
+server:
+  enabled: true
+
+  image:
+    repository: hashicorp/vault
+    tag: "2.0.3"
+    pullPolicy: IfNotPresent
+
+  serviceAccount:
+    create: false
+    name: vault
+    createSecret: false
+    serviceDiscovery:
+      enabled: false
+
+  authDelegator:
+    enabled: true
+
+  service:
+    enabled: true
+    type: ClusterIP
+    port: 8200
+    targetPort: 8200
+
+  dataStorage:
+    enabled: true
+    size: 5Gi
+    storageClass: gp3
+    accessMode: ReadWriteOnce
+    mountPath: /vault/data
+
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+
+  auditStorage:
+    enabled: false
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  logLevel: info
+  logFormat: json
+  updateStrategyType: OnDelete
+  includeConfigAnnotation: true
+
+  extraEnvironmentVars:
+    AWS_REGION: eu-north-1
+    AWS_DEFAULT_REGION: eu-north-1
+    VAULT_CACERT: /vault/userconfig/vault-tls/ca.crt
+
+  volumes:
+    - name: vault-tls
+      secret:
+        secretName: vault-tls
+
+  volumeMounts:
+    - name: vault-tls
+      mountPath: /vault/userconfig/vault-tls
+      readOnly: true
+
+  readinessProbe:
+    enabled: true
+    path: /v1/sys/health?standbyok=true
+    initialDelaySeconds: 10
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 4
+
+  livenessProbe:
+    enabled: true
+    path: /v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204
+    initialDelaySeconds: 60
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+  dev:
+    enabled: false
+
+  standalone:
+    enabled: true
+    config: |
+      ui = true
+      disable_mlock = true
+
+      api_addr = "https://vault.vault.svc:8200"
+      cluster_addr = "https://vault-0.vault-internal.vault.svc.cluster.local:8201"
+
+      listener "tcp" {
+        address                  = "[::]:8200"
+        cluster_address          = "[::]:8201"
+        tls_disable              = 0
+        tls_cert_file            = "/vault/userconfig/vault-tls/tls.crt"
+        tls_key_file             = "/vault/userconfig/vault-tls/tls.key"
+        tls_client_ca_file       = "/vault/userconfig/vault-tls/ca.crt"
+        tls_min_version          = "tls12"
+      }
+
+      storage "file" {
+        path = "/vault/data"
+      }
+
+      seal "awskms" {
+        region     = "eu-north-1"
+        kms_key_id = "arn:aws:kms:eu-north-1:903146277726:key/a7f86ec9-f2f8-4fc5-87e5-157e6d4a7cc8"
+      }
+
+      telemetry {
+        prometheus_retention_time = "30s"
+        disable_hostname          = true
+      }
+
+  ha:
+    enabled: false
+
+  networkPolicy:
+    enabled: false
+
+injector:
+  enabled: true
+  replicas: 1
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 192Mi
+
+  agentDefaults:
+    cpuRequest: 50m
+    cpuLimit: 250m
+    memRequest: 64Mi
+    memLimit: 128Mi
+    template: map
+
+  revokeOnShutdown: true
+
+  webhook:
+    failurePolicy: Fail
+    timeoutSeconds: 10
+    namespaceSelector:
+      matchLabels:
+        vault-injection: enabled
+
+ui:
+  enabled: true
+  serviceType: ClusterIP
+
+csi:
+  enabled: false
+
+serverTelemetry:
+  serviceMonitor:
+    enabled: false
+  prometheusRules:
+    enabled: false

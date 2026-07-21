@@ -37,3 +37,8 @@ Thumbs.db
 # Temporary and log files
 *.log
 *.tmp
+vault/tls/
+vault/*-init.json
+vault/root-token*
+vault/recovery-keys*
+*-vault-init*.json
