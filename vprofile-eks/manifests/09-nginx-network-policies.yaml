@@ -1,0 +1,60 @@
+# Allow clients to reach the Nginx reverse proxy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-client-to-nginx
+  namespace: vprofile
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: vprofile-nginx
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080
+
+---
+# Allow Nginx outbound traffic only to the VProfile application.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-nginx-egress-to-app
+  namespace: vprofile
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: vprofile-nginx
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vprofile-app
+      ports:
+        - protocol: TCP
+          port: 8080
+
+---
+# Allow Tomcat ingress only from Nginx.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-nginx-to-app
+  namespace: vprofile
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: vprofile-app
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vprofile-nginx
+      ports:
+        - protocol: TCP
+          port: 8080

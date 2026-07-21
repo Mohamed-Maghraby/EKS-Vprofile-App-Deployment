@@ -1,0 +1,106 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: network-policy-demo
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: network-policy-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: network-policy-demo
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 80
+      targetPort: 80
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: allowed-client
+  namespace: network-policy-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: client
+      access: allowed
+  template:
+    metadata:
+      labels:
+        app: client
+        access: allowed
+    spec:
+      containers:
+        - name: client
+          image: busybox:1.36.1
+          command: ["sh", "-c", "sleep 3600"]
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blocked-client
+  namespace: network-policy-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: client
+      access: blocked
+  template:
+    metadata:
+      labels:
+        app: client
+        access: blocked
+    spec:
+      containers:
+        - name: client
+          image: busybox:1.36.1
+          command: ["sh", "-c", "sleep 3600"]
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-approved-client
+  namespace: network-policy-demo
+spec:
+  podSelector:
+    matchLabels:
+      app: web
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              access: allowed
+      ports:
+        - protocol: TCP
+          port: 80

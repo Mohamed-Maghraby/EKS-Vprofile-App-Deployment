@@ -1,0 +1,39 @@
+# Application build output
+source/target/
+target/
+*.war
+*.jar
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+secrets/
+*-secret.yaml
+*-secrets.yaml
+*-secret-values.yaml
+*-secrets-values.yaml
+
+# AWS and Kubernetes credentials
+.aws/
+kubeconfig
+kubeconfig.*
+*.pem
+*.key
+
+# Helm-generated packages
+*.tgz
+charts/*.tgz
+
+# IDE files
+.vscode/
+.idea/
+*.iml
+
+# Operating-system files
+.DS_Store
+Thumbs.db
+
+# Temporary and log files
+*.log
+*.tmp
